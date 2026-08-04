@@ -1,0 +1,46 @@
+{
+  "name": "agent-trajectory-log",
+  "version": "0.1.0",
+  "description": "Append-only content-addressed trajectory DAG with forks and deterministic projection. Every step field must be declared identity or incidental, because guessing forks every branch or silently merges two different states onto one id.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nradawg/agent-trajectory-log.git"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "agents",
+    "trajectory",
+    "content-addressed",
+    "dag",
+    "determinism",
+    "replay"
+  ],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
