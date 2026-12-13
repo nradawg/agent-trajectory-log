@@ -153,6 +153,49 @@ Key order and `-0` are normalised. Everything else in that list is refused with 
 
 The snapshot is the append log itself rather than the derived DAG. Reloading replays every append through the same checks, so an edited field re-derives to a different id and every child that named the old id fails to resolve. There is no separate integrity field to forge.
 
+## The steps you actually have are provider messages
+
+Nobody's agent emits `{ step, input, model }`. It has the `messages` array it is about to send again, and that array is the too-inclusive mistake already made for you: every tool call carries an id the provider minted for that one response. Append the messages verbatim and two identical runs part at the first `toolu_…` and never meet again.
+
+`appendTranscript` takes the array as it is and records one node per message:
+
+```ts
+import { TRANSCRIPT_SCOPE, TrajectoryLog, appendTranscript, forkPoint } from 'agent-trajectory-log';
+
+const log = new TrajectoryLog({
+  scope: {
+    identity: [...TRANSCRIPT_SCOPE.identity, 'model'],      // role, content
+    incidental: [...TRANSCRIPT_SCOPE.incidental, 'at'],     // callIds, envelope
+  },
+});
+
+const monday = appendTranscript(log, mondayMessages, { fields: { model, at } });
+const tuesday = appendTranscript(log, tuesdayMessages, { fields: { model, at } });
+
+tuesday.created;                              // 0 if tuesday did what monday did
+forkPoint(log, monday.head, tuesday.head);    // otherwise: the turn where they parted
+```
+
+Inside a loop, append each turn as it happens and carry the head forward: `appendTranscript(log, [reply, toolResults], { parent: head, fields })`. The ids are the same as appending the whole transcript at once. `npm run example` runs a scripted tool-calling loop three times and prints the fork.
+
+It reads three shapes and maps calls and results onto one form, so a tool call is the same block whichever API reported it:
+
+| | call | result |
+|---|---|---|
+| Anthropic Messages | `tool_use` block | `tool_result` block with `tool_use_id` |
+| OpenAI Chat Completions | `tool_calls[]` on the assistant message | `role: "tool"` with `tool_call_id` |
+| OpenAI Responses | `function_call` item | `function_call_output` item with `call_id` |
+
+Removing the minted id would be the opposite mistake, because it is the only thing that says which result answers which call, and two results swapped between two parallel calls is a different state. So the id is replaced rather than dropped. A result names its call by position, `{ back: 1, index: 0 }` for the first call of the previous message, and the provider's ids are recorded on the node as the incidental `callIds`. Those recorded ids are also how a result appended in a later call finds its call: on a node several runs have reached, each run's ids are there to match against. A result whose call was never issued is refused with `badTranscript`, since it has no stable name to be filed under.
+
+A few things are normalised, each because it is one state written two ways:
+
+- `content: "hi"` and `content: [{ type: "text", text: "hi" }]`. Absent, `null` and `""` are all an empty turn.
+- An OpenAI `arguments` string is parsed, so `{"a":1,"b":2}` and `{"b":2,"a":1}` are one call. A string that does not parse is kept as a string, because a truncated call is a different step from a valid one.
+- `cache_control`, a thinking block's `signature` and redacted thinking `data` are dropped. The thinking text itself is identity.
+
+Everything else on a message goes to the incidental `envelope`: the response `id`, `usage`, `stop_reason`, and `model`. That last one is deliberate. The model reported on a response is only on assistant turns, so hashing it from there would leave the user turns unscoped; if the model matters, and it does, pass it in `fields` and classify it. Every message is converted and checked before the first is appended, so a refused transcript leaves the log as it was.
+
 ## Known limitations
 
 **Number formatting is JavaScript's.** Numbers are encoded with the shortest round-trip decimal that `String(n)` produces. Integers and ordinary decimals are safe to reproduce elsewhere, but a port in another language has to match that algorithm exactly or the ids differ for unusual doubles. If you need cross-language ids, encode numbers as strings yourself.
@@ -165,6 +208,8 @@ The snapshot is the append log itself rather than the derived DAG. Reloading rep
 
 **Classification is top-level only.** A nested object under an identity field is hashed whole. There is no way to mark one key inside it incidental, so flatten the record if you need that granularity.
 
+**Transcripts are a chain, and unknown blocks are hashed whole.** `appendTranscript` gives each message one parent, so sub-agents and merged histories still need `append`. A block type it does not recognise is kept verbatim apart from `cache_control`, so a provider that mints an id inside a new block type will fork on it until that field is handled. Recordings of one conversation through different APIs share nodes only as far as the APIs agree on what a message is. Anthropic and OpenAI part at the first tool result, which one sends as a `user` message holding result blocks and the other as a `tool` message each. Chat Completions and Responses agree on a turn with one call and part on parallel calls, which are one message in the first and an item each in the second. Responses items that are neither a message, a `function_call` nor a `function_call_output`, such as `reasoning`, are refused, and `input_text` and `output_text` parts are not folded into `text`. A result whose call is far up a long history walks first parents to find it.
+
 **Everything is in memory, and each node retains its canonical bytes.** Keeping the encoding is what lets a genuine hash collision be told apart from a dedupe, and it roughly doubles the per-node cost. There is no on-disk or incremental store, and `commonAncestors` walks both ancestor sets in full on every call, so fork analysis is linear in history size rather than incremental.
 
 **`verify()` checks the store against itself.** It re-derives every id from the content it is filed under and confirms every parent resolves. It cannot tell you that a log which is internally perfect was built under the wrong scope.
@@ -173,7 +218,7 @@ The snapshot is the append log itself rather than the derived DAG. Reloading rep
 
 ```bash
 npm install
-npm test   # 114 tests: canonical collisions, scope refusals, divergence, projection determinism
+npm test   # 138 tests: canonical collisions, scope refusals, divergence, projection determinism, provider transcripts
 ```
 
 ## License
