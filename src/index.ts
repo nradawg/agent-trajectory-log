@@ -75,3 +75,11 @@ export {
   forkPoint,
   project,
 } from './project.js';
+
+export {
+  type CallReference,
+  type TranscriptOptions,
+  type TranscriptResult,
+  TRANSCRIPT_SCOPE,
+  appendTranscript,
+} from './transcript.js';

@@ -51,7 +51,8 @@ export type ErrorCode =
   | 'scopeTooExclusive'
   | 'noCommonAncestor'
   | 'ambiguousForkPoint'
-  | 'badSnapshot';
+  | 'badSnapshot'
+  | 'badTranscript';
 
 export class TrajectoryError extends Error {
   constructor(
